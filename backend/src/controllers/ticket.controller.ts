@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import {
   createTicketSchema,
   updateTicketSchema,
+  assignTicketSchema,
 } from "../utils/ticket.schemas.js";
 
 // Create a new ticket
@@ -207,6 +208,84 @@ export const updateTicket = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Something went wrong while updating the ticket",
+    });
+  }
+};
+// Assign a ticket to an agent
+export const assignTicket = async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: "Ticket ID is required",
+      });
+    }
+
+    const validation = assignTicketSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.flatten().fieldErrors,
+      });
+    }
+
+    const { assignedToId } = validation.data;
+
+    const existingTicket = await prisma.ticket.findUnique({
+      where: { id },
+    });
+
+    if (!existingTicket) {
+      return res.status(404).json({
+        success: false,
+        message: "Ticket not found",
+      });
+    }
+
+    const agent = await prisma.user.findUnique({
+      where: { id: assignedToId },
+    });
+
+    if (!agent || agent.role !== "AGENT") {
+      return res.status(404).json({
+        success: false,
+        message: "Agent not found",
+      });
+    }
+
+    const updatedTicket = await prisma.ticket.update({
+      where: { id },
+      data: {
+        assignedToId,
+      },
+      include: {
+        assignedTo: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Ticket assigned successfully",
+      data: { ticket: updatedTicket },
+    });
+  } catch (error) {
+    console.error("Assign ticket error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while assigning the ticket",
     });
   }
 };

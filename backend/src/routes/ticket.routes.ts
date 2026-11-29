@@ -5,6 +5,7 @@ import {
   getMyTickets,
   getTicketById,
   updateTicket,
+  assignTicket,
 } from "../controllers/ticket.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/authorize.middleware.js";
@@ -42,6 +43,14 @@ router.patch(
   authenticateToken,
   authorizeRoles(UserRole.ADMIN, UserRole.AGENT),
   updateTicket
+);
+
+// Assign a ticket to an agent - ADMIN only
+router.patch(
+  "/:id/assign",
+  authenticateToken,
+  authorizeRoles(UserRole.ADMIN),
+  assignTicket
 );
 
 export default router;

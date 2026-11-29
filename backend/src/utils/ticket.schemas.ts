@@ -41,3 +41,9 @@ export const updateTicketSchema = z
   );
 
 export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
+// Validation for assigning a ticket to an agent
+export const assignTicketSchema = z.object({
+  assignedToId: z.string().min(1, "Agent ID is required"),
+});
+
+export type AssignTicketInput = z.infer<typeof assignTicketSchema>;
