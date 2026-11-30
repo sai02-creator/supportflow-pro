@@ -6,6 +6,8 @@ import {
   getTicketById,
   updateTicket,
   assignTicket,
+  createTicketComment,
+  getTicketComments,
 } from "../controllers/ticket.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/authorize.middleware.js";
@@ -51,6 +53,22 @@ router.patch(
   authenticateToken,
   authorizeRoles(UserRole.ADMIN),
   assignTicket
+);
+
+// Add a comment to a ticket - CUSTOMER, ADMIN and AGENT
+router.post(
+  "/:id/comments",
+  authenticateToken,
+  authorizeRoles(UserRole.CUSTOMER, UserRole.ADMIN, UserRole.AGENT),
+  createTicketComment
+);
+
+// Get comments for a ticket - CUSTOMER, ADMIN and AGENT
+router.get(
+  "/:id/comments",
+  authenticateToken,
+  authorizeRoles(UserRole.CUSTOMER, UserRole.ADMIN, UserRole.AGENT),
+  getTicketComments
 );
 
 export default router;

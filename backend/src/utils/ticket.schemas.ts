@@ -47,3 +47,15 @@ export const assignTicketSchema = z.object({
 });
 
 export type AssignTicketInput = z.infer<typeof assignTicketSchema>;
+// Validation for creating a ticket comment
+export const createCommentSchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .min(1, "Comment cannot be empty")
+    .max(5000, "Comment cannot exceed 5000 characters"),
+
+  isInternal: z.boolean().optional().default(false),
+});
+
+export type CreateCommentInput = z.infer<typeof createCommentSchema>;

@@ -5,6 +5,7 @@ import {
   createTicketSchema,
   updateTicketSchema,
   assignTicketSchema,
+  createCommentSchema,
 } from "../utils/ticket.schemas.js";
 
 // Create a new ticket
@@ -211,6 +212,7 @@ export const updateTicket = async (req: Request, res: Response) => {
     });
   }
 };
+
 // Assign a ticket to an agent
 export const assignTicket = async (req: Request, res: Response) => {
   try {
@@ -286,6 +288,187 @@ export const assignTicket = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "Something went wrong while assigning the ticket",
+    });
+  }
+};
+
+// Create a comment on a ticket
+export const createTicketComment = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.id;
+    const userRole = req.user?.role;
+
+    if (!userId || !userRole) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required",
+      });
+    }
+
+    const id = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: "Ticket ID is required",
+      });
+    }
+
+    const validation = createCommentSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.flatten().fieldErrors,
+      });
+    }
+
+    const { content, isInternal } = validation.data;
+
+    const ticket = await prisma.ticket.findUnique({
+      where: { id },
+    });
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        message: "Ticket not found",
+      });
+    }
+
+    const hasAccess =
+      userRole === "ADMIN" ||
+      (userRole === "CUSTOMER" && ticket.createdById === userId) ||
+      (userRole === "AGENT" && ticket.assignedToId === userId);
+
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to comment on this ticket",
+      });
+    }
+
+    if (isInternal && userRole === "CUSTOMER") {
+      return res.status(403).json({
+        success: false,
+        message: "Customers cannot create internal comments",
+      });
+    }
+
+    const comment = await prisma.ticketComment.create({
+      data: {
+        content,
+        isInternal,
+        ticketId: id,
+        authorId: userId,
+      },
+      include: {
+        author: {
+          select: {
+            id: true,
+            name: true,
+            role: true,
+          },
+        },
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Comment created successfully",
+      data: { comment },
+    });
+  } catch (error) {
+    console.error("Create ticket comment error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while creating the comment",
+    });
+  }
+};
+
+// Get comments for a ticket
+export const getTicketComments = async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.id;
+    const userRole = req.user?.role;
+
+    if (!userId || !userRole) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required",
+      });
+    }
+
+    const id = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: "Ticket ID is required",
+      });
+    }
+
+    const ticket = await prisma.ticket.findUnique({
+      where: { id },
+    });
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        message: "Ticket not found",
+      });
+    }
+
+    const hasAccess =
+      userRole === "ADMIN" ||
+      (userRole === "CUSTOMER" && ticket.createdById === userId) ||
+      (userRole === "AGENT" && ticket.assignedToId === userId);
+
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to view this conversation",
+      });
+    }
+
+    const comments = await prisma.ticketComment.findMany({
+      where: {
+        ticketId: id,
+        ...(userRole === "CUSTOMER" ? { isInternal: false } : {}),
+      },
+      include: {
+        author: {
+          select: {
+            id: true,
+            name: true,
+            role: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Comments retrieved successfully",
+      count: comments.length,
+      data: { comments },
+    });
+  } catch (error) {
+    console.error("Get ticket comments error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while retrieving comments",
     });
   }
 };
