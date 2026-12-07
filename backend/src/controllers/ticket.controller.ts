@@ -1,6 +1,7 @@
 
 import type { Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
+import { UserRole } from "../generated/prisma/client.js";
 import {
   createTicketSchema,
   updateTicketSchema,
@@ -69,22 +70,34 @@ export const createTicket = async (req: Request, res: Response) => {
   }
 };
 
-// Get all tickets belonging to the authenticated customer
+// Get tickets based on the authenticated user's role
 export const getMyTickets = async (req: Request, res: Response) => {
   try {
     const userId = req.user?.id;
+    const userRole = req.user?.role;
 
-    if (!userId) {
+    if (!userId || !userRole) {
       return res.status(401).json({
         success: false,
         message: "Authentication is required",
       });
     }
 
+    let where = {};
+
+    if (userRole === UserRole.CUSTOMER) {
+      where = { createdById: userId };
+    } else if (userRole === UserRole.AGENT) {
+      where = { assignedToId: userId };
+    } else if (userRole !== UserRole.ADMIN) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to access tickets",
+      });
+    }
+
     const tickets = await prisma.ticket.findMany({
-      where: {
-        createdById: userId,
-      },
+      where,
       orderBy: {
         createdAt: "desc",
       },
@@ -97,7 +110,7 @@ export const getMyTickets = async (req: Request, res: Response) => {
       data: { tickets },
     });
   } catch (error) {
-    console.error("Get my tickets error:", error);
+    console.error("Get tickets error:", error);
 
     return res.status(500).json({
       success: false,
@@ -106,12 +119,13 @@ export const getMyTickets = async (req: Request, res: Response) => {
   }
 };
 
-// Get a specific ticket belonging to the authenticated customer
+// Get a specific ticket based on the authenticated user's role
 export const getTicketById = async (req: Request, res: Response) => {
   try {
     const userId = req.user?.id;
+    const userRole = req.user?.role;
 
-    if (!userId) {
+    if (!userId || !userRole) {
       return res.status(401).json({
         success: false,
         message: "Authentication is required",
@@ -129,10 +143,22 @@ export const getTicketById = async (req: Request, res: Response) => {
       });
     }
 
+    if (
+      userRole !== UserRole.CUSTOMER &&
+      userRole !== UserRole.AGENT &&
+      userRole !== UserRole.ADMIN
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to access this ticket",
+      });
+    }
+
     const ticket = await prisma.ticket.findFirst({
       where: {
         id,
-        createdById: userId,
+        ...(userRole === UserRole.CUSTOMER && { createdById: userId }),
+        ...(userRole === UserRole.AGENT && { assignedToId: userId }),
       },
     });
 
@@ -190,6 +216,17 @@ export const updateTicket = async (req: Request, res: Response) => {
       return res.status(404).json({
         success: false,
         message: "Ticket not found",
+      });
+    }
+
+    // Agents can only update tickets assigned to them
+    if (
+      req.user?.role === UserRole.AGENT &&
+      existingTicket.assignedToId !== req.user.id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You can only update tickets assigned to you",
       });
     }
 
@@ -254,7 +291,7 @@ export const assignTicket = async (req: Request, res: Response) => {
       where: { id: assignedToId },
     });
 
-    if (!agent || agent.role !== "AGENT") {
+    if (!agent || agent.role !== UserRole.AGENT) {
       return res.status(404).json({
         success: false,
         message: "Agent not found",
@@ -340,9 +377,9 @@ export const createTicketComment = async (req: Request, res: Response) => {
     }
 
     const hasAccess =
-      userRole === "ADMIN" ||
-      (userRole === "CUSTOMER" && ticket.createdById === userId) ||
-      (userRole === "AGENT" && ticket.assignedToId === userId);
+      userRole === UserRole.ADMIN ||
+      (userRole === UserRole.CUSTOMER && ticket.createdById === userId) ||
+      (userRole === UserRole.AGENT && ticket.assignedToId === userId);
 
     if (!hasAccess) {
       return res.status(403).json({
@@ -351,7 +388,7 @@ export const createTicketComment = async (req: Request, res: Response) => {
       });
     }
 
-    if (isInternal && userRole === "CUSTOMER") {
+    if (isInternal && userRole === UserRole.CUSTOMER) {
       return res.status(403).json({
         success: false,
         message: "Customers cannot create internal comments",
@@ -427,9 +464,9 @@ export const getTicketComments = async (req: Request, res: Response) => {
     }
 
     const hasAccess =
-      userRole === "ADMIN" ||
-      (userRole === "CUSTOMER" && ticket.createdById === userId) ||
-      (userRole === "AGENT" && ticket.assignedToId === userId);
+      userRole === UserRole.ADMIN ||
+      (userRole === UserRole.CUSTOMER && ticket.createdById === userId) ||
+      (userRole === UserRole.AGENT && ticket.assignedToId === userId);
 
     if (!hasAccess) {
       return res.status(403).json({
@@ -441,7 +478,7 @@ export const getTicketComments = async (req: Request, res: Response) => {
     const comments = await prisma.ticketComment.findMany({
       where: {
         ticketId: id,
-        ...(userRole === "CUSTOMER" ? { isInternal: false } : {}),
+        ...(userRole === UserRole.CUSTOMER ? { isInternal: false } : {}),
       },
       include: {
         author: {

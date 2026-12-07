@@ -23,19 +23,19 @@ router.post(
   createTicket
 );
 
-// Get all tickets belonging to the authenticated customer
+// Get tickets based on the authenticated user's role
 router.get(
   "/",
   authenticateToken,
-  authorizeRoles(UserRole.CUSTOMER),
+  authorizeRoles(UserRole.CUSTOMER, UserRole.AGENT, UserRole.ADMIN),
   getMyTickets
 );
 
-// Get a specific ticket belonging to the authenticated customer
+// Get a specific ticket based on the authenticated user's role
 router.get(
   "/:id",
   authenticateToken,
-  authorizeRoles(UserRole.CUSTOMER),
+  authorizeRoles(UserRole.CUSTOMER, UserRole.AGENT, UserRole.ADMIN),
   getTicketById
 );
 
